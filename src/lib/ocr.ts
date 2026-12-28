@@ -9,6 +9,7 @@ export interface ScanResult {
 }
 
 const USER_KEY = 'wwww-gemini-key';
+const GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'] as const;
 
 /** Gemini API key: baked in at build time via VITE_GEMINI_API_KEY, or entered by the user in Settings. */
 export function getGeminiKey(): string {
@@ -34,26 +35,82 @@ export function setUserGeminiKey(key: string): void {
   }
 }
 
+function loadImageElement(file: File): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(img);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('Could not decode the selected image'));
+    };
+    img.src = url;
+  });
+}
+
 /** Downscale an image file to a JPEG data URL (max 1024px on the long side) for the Gemini request. */
 async function fileToJpegBase64(file: File): Promise<{ base64: string; mimeType: string }> {
-  const bitmap = await createImageBitmap(file);
   const maxSide = 1024;
-  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Could not read the image');
-  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
+
+  let bitmap: ImageBitmap | null = null;
+  let imgEl: HTMLImageElement | null = null;
+  let width = 0;
+  let height = 0;
+
+  if (typeof createImageBitmap === 'function') {
+    try {
+      bitmap = await createImageBitmap(file);
+      width = bitmap.width;
+      height = bitmap.height;
+    } catch {
+      bitmap = null;
+    }
+  }
+
+  if (!bitmap) {
+    imgEl = await loadImageElement(file);
+    width = imgEl.naturalWidth || imgEl.width;
+    height = imgEl.naturalHeight || imgEl.height;
+  }
+
+  try {
+    if (!width || !height) throw new Error('Could not read the image dimensions');
+    const scale = Math.min(1, maxSide / Math.max(width, height));
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Could not read the image');
+    if (bitmap) {
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    } else if (imgEl) {
+      ctx.drawImage(imgEl, 0, 0, canvas.width, canvas.height);
+    }
+  } finally {
+    bitmap?.close();
+  }
+
   const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
   return { base64: dataUrl.split(',')[1], mimeType: 'image/jpeg' };
 }
 
-async function scanWithGemini(file: File, key: string): Promise<Omit<ScanResult, 'source'>> {
-  const { base64, mimeType } = await fileToJpegBase64(file);
+function stripMarkdownFences(raw: string): string {
+  const trimmed = raw.trim();
+  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
+  return (fenced ? fenced[1] : trimmed).trim();
+}
+
+async function callGeminiModel(
+  model: string,
+  base64: string,
+  mimeType: string,
+  key: string,
+): Promise<Omit<ScanResult, 'source'>> {
   const res = await fetch(
-    'https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent',
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
     {
       method: 'POST',
       headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
@@ -72,18 +129,33 @@ async function scanWithGemini(file: File, key: string): Promise<Omit<ScanResult,
       }),
     },
   );
-  if (!res.ok) throw new Error(`Gemini request failed (${res.status})`);
+  if (!res.ok) throw new Error(`Gemini ${model} request failed (${res.status})`);
   const json = (await res.json()) as {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
   };
-  const text = json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
-  const parsed = JSON.parse(text) as { name?: string; email?: string; phone?: string; company?: string };
+  const rawText = json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
+  const cleaned = stripMarkdownFences(rawText);
+  const parsed = JSON.parse(cleaned) as { name?: string; email?: string; phone?: string; company?: string };
   return {
     name: parsed.name ?? '',
     email: parsed.email ?? '',
     phone: parsed.phone ?? '',
     company: parsed.company ?? '',
   };
+}
+
+async function scanWithGemini(file: File, key: string): Promise<Omit<ScanResult, 'source'>> {
+  const { base64, mimeType } = await fileToJpegBase64(file);
+  let lastError: unknown;
+  for (const model of GEMINI_MODELS) {
+    try {
+      return await callGeminiModel(model, base64, mimeType, key);
+    } catch (err) {
+      lastError = err;
+      console.warn(`Gemini model ${model} failed`, err);
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('Gemini scan failed');
 }
 
 const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
@@ -114,18 +186,32 @@ export function parseCardText(text: string): Omit<ScanResult, 'source'> {
 }
 
 async function scanWithTesseract(file: File): Promise<Omit<ScanResult, 'source'>> {
-  const worker = await Tesseract.createWorker('eng');
+  let worker: Awaited<ReturnType<typeof Tesseract.createWorker>> | null = null;
   try {
+    worker = await Tesseract.createWorker('eng');
     const { data } = await worker.recognize(file);
     return parseCardText(data.text || '');
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const offline =
+      (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+      /network|fetch|load|failed|cdn|jsdelivr|traineddata|importScripts/i.test(msg);
+    if (offline) {
+      throw new Error(
+        'On-device OCR needs an internet connection on first run to download its language pack (~3 MB). Connect once and retry, or enter details manually.',
+      );
+    }
+    throw err;
   } finally {
-    await worker.terminate();
+    if (worker) {
+      await worker.terminate();
+    }
   }
 }
 
 /**
  * Scan a business-card photo and extract contact details.
- * Uses Gemini (gemini-3-flash-preview) when a Gemini API key is configured,
+ * Uses Gemini (gemini-3.8-flash with gemini-3.5-flash-lite fallback) when a Gemini API key is configured,
  * otherwise falls back to on-device OCR (Tesseract.js) so scanning works with no key.
  */
 export async function scanBusinessCard(file: File): Promise<ScanResult> {

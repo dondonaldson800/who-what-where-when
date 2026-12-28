@@ -1,86 +1,87 @@
-# Who, What, Where, When — standalone app
+# Index (`com.donsempire.whowhatwherewhen`)
 
-Mobile lead capture for business people at events. Scan a business card (OCR),
-collect name / email / phone / company, save the lead, see potential revenue,
-and share a Stripe payment link for the deal.
+Mobile lead capture and business-card scanner for events and in-person networking.
+Scan business cards (via camera or photo library), capture contact details, track
+potential revenue and pipeline forecasts, export leads to CSV, and share your own
+business payment or invoice link.
 
-**Price: $19.99 one-time** — the live Stripe Payment Link is
-https://buy.stripe.com/7sY8wHeMj8Jl8YR0YkcMM00
-(Don's Empire Stripe account, product "Who, What, Where, When",
-Payment Link ID plink_1Uay0a1bmDrEaLqEPiZlZkJf). The app pre-fills this link
-in PaymentShare; the user can still change it in the app.
+## Features
 
-## What this is
+- **On-device lead storage** (`src/lib/leads.ts`): Leads are stored locally on the
+  device (`localStorage`, key `wwww-leads-v1`). No account or backend server is
+  required. Includes tap-to-email, tap-to-call, CSV export, and confirmed delete.
+- **Business card scanning** (`src/components/CardScanner.tsx`, `src/lib/ocr.ts`):
+  - Supports both **Take Photo** (rear camera) and **Choose Photo** (photo library)
+    so phones and tablets without rear autofocus cameras work cleanly.
+  - When a Gemini API key is configured (via build-time `VITE_GEMINI_API_KEY` or
+    in-app Settings), scanning uses `gemini-3.8-flash` with `gemini-3.5-flash-lite`
+    fallback.
+  - Without a key, scanning falls back to on-device OCR (Tesseract.js v5). The
+    first scan downloads the ~3 MB English language data from jsDelivr once.
+- **Payment link sharing** (`src/components/PaymentShare.tsx`): Enter your own
+  HTTPS business payment or invoice URL (Stripe, Square, PayPal, etc.) to email
+  or copy for a lead, including a **Copy email text** fallback for tablets without
+  an email client.
+- **Privacy Policy**: Bundled at `public/privacy-policy.html` and viewable directly
+  inside the app under Settings.
 
-A standalone rebuild of the monday.com Vibe app "Click" (Vibe app ID 10570508).
-The monday export is kept for reference under `src/generated/` and `src/routes/`
-— those files are NOT compiled (excluded in tsconfig.json). The standalone app
-lives in `src/` (App.tsx, components/, lib/) and has zero monday dependencies.
+## Store & Branding Assets
 
-## How the monday pieces were replaced
+- Branded Android launcher icons (`android/app/src/main/res/mipmap-*`) and splash
+  screens (`android/app/src/main/res/drawable*`).
+- Store submission graphics in `store-assets/`:
+  - `store-assets/icon-512.png` (512×512 opaque PNG — Google Play, Samsung Galaxy Store, Amazon Appstore)
+  - `store-assets/icon-114.png` (114×114 opaque PNG — Amazon Appstore)
+  - `store-assets/feature-1024x500.png` (1024×500 opaque PNG — promotional banner)
 
-- **Leads storage** (`@api/BoardSDK` → `src/lib/leads.ts`): leads are stored in
-  localStorage on the device (key `wwww-leads-v1`). Fields: name, email, phone,
-  company, type (Lead/Prospect/Partner), priority (High/Medium/Low), deal value,
-  event, notes, date. Revenue summary (total, forecast, by priority, by type,
-  per-event) is computed locally. A "Saved leads" list with delete is included.
-- **Card scanning** (`@skills/document-extract-fullstack` → `src/lib/ocr.ts`):
-  - If a Gemini API key is configured, scanning uses Gemini
-    `gemini-3-flash-preview` (the verified-working model) via the REST API.
-    The key comes from the build-time env var `VITE_GEMINI_API_KEY`, or from
-    the Settings field in the app (stored in localStorage as `wwww-gemini-key`).
-    No key is hardcoded anywhere.
-  - Otherwise scanning falls back to on-device OCR (Tesseract.js v5). The
-    first scan downloads the ~3 MB English language data from the jsDelivr CDN,
-    so the first scan needs internet. A Gemini key is recommended for accuracy.
-  - Verified Nov 12, 2026 with a generated test business card: Tesseract read
-    all lines correctly and the parser extracted name "Jordan Lee", email
-    "jordan@acmecorp.com", phone "(555) 123-4567", company "Acme Corp".
-- **Providers** (`@vibe/db/client`, Monday context/theme): removed. Plain Vite
-  + React app, Tailwind v4, same "Acid Lime" theme tokens as the original.
-- **PaymentShare**: defaults to the real $19.99 Stripe link above (saved to
-  localStorage on first run); the user can override it in the app.
+## Local Build (Web + Android APK & AAB)
 
-## Build
+### Web build & Capacitor sync
 
-- Web: `bun install && bun run build` (or `npm install && npm run build`).
-  Output: `dist/` — verified to contain the Stripe link and zero monday refs.
-- Android: `npx cap sync android`, then build with Gradle (see below).
-  Capacitor 8, package `com.donsempire.whowhatwherewhen`, app name
-  "Who, What, Where, When", compileSdk/targetSdk 36, minSdk 24.
-  The Android project is in `android/` and is ready to build.
+```bash
+npm install --no-audit --no-fund
+npm run lint
+npm run build
+npx cap sync android
+```
 
-## Getting the APK — current status (Nov 12, 2026)
+### Signed Release APK & AAB (for Google Play, Amazon Appstore, Samsung Galaxy Store)
 
-The web app builds and the Android project is complete, but **no APK exists yet**
-because both build routes are blocked from this machine:
+Set the release signing environment variables before running Gradle:
 
-1. **Local Gradle build — BLOCKED.** The sandbox intercepts TCP connections
-   from JVM processes to localhost (the Gradle launcher gets a policy message
-   starting "muse: Other TCP ..." instead of reaching the Gradle daemon), so
-   `./gradlew assembleDebug` fails with "Could not receive a message from the
-   daemon" / "Unexpected type tag 109". Python loopback TCP works; JVM loopback
-   does not. This is a sandbox limitation, not a project problem.
-2. **GitHub Actions — needs a repo.** No repo exists for this app yet, and the
-   GitHub connector cannot create one (`create_repository` → 403 "Resource not
-   accessible by integration"). The workflow is ready at
-   `.github/workflows/android-build.yml` (same pattern as the Don's empire repo:
-   Node 22, JDK 21, `npm install`, `npm run build`, `npx cap sync android`,
-   `assembleDebug` + `bundleDebug`, upload APK/AAB artifacts).
+```bash
+export ANDROID_KEYSTORE_PATH="/absolute/path/to/release.keystore"
+export ANDROID_KEYSTORE_PASSWORD="your-keystore-password"
+export ANDROID_KEY_ALIAS="your-key-alias"
+export ANDROID_KEY_PASSWORD="your-key-password"
 
-**Next step (needs a human / the main agent):** create a repo for this app on
-GitHub (e.g. `dondonaldson800/who-what-where-when`, private is fine), push this
-folder's contents to `main` (website upload works — same as Don's empire), and
-let the Actions workflow build the APK/AAB. Set the repo secret
-`VITE_GEMINI_API_KEY` to bake Gemini card scanning into the build; without it
-the app still works via on-device OCR, and a key can be entered in Settings.
-The workflow will produce a debug-signed APK/AAB (same as Don's empire builds).
+cd android
+./gradlew assembleRelease bundleRelease --no-daemon
+```
 
-## Files
+Outputs:
+- Signed APK (Amazon Appstore / Samsung Galaxy Store / sideload):
+  `android/app/build/outputs/apk/release/app-release.apk`
+- Signed AAB (Google Play):
+  `android/app/build/outputs/bundle/release/app-release.aab`
 
-- `src/` — standalone app source (the build input)
-- `src/generated/`, `src/routes/` — original monday export (reference only)
-- `dist/` — production web build
-- `android/` — Capacitor Android project (synced from `dist/`)
-- `.github/workflows/android-build.yml` — GitHub Actions APK/AAB build
-- `capacitor.config.json` — appId `com.donsempire.whowhatwherewhen`
+If the signing environment variables are not set, Gradle still builds cleanly
+locally (producing unsigned release outputs or debug outputs via `assembleDebug`
+and `bundleDebug`).
+
+## GitHub Actions CI/CD
+
+`.github/workflows/android-build.yml` runs on pushes/PRs to `main` and manual
+`workflow_dispatch`:
+
+1. Runs `npm run lint`, `npm run build`, and `npx cap sync android`.
+2. If all four repository secrets are configured:
+   - `ANDROID_KEYSTORE_BASE64` (base64-encoded `.keystore`/`.jks` file)
+   - `ANDROID_KEYSTORE_PASSWORD`
+   - `ANDROID_KEY_ALIAS`
+   - `ANDROID_KEY_PASSWORD`
+   it builds and uploads both signed **release** artifacts (`index-release-apk` and
+   `index-release-aab`).
+3. If signing secrets are not yet configured, it falls back cleanly to building and
+   uploading **debug** APK and AAB artifacts (`index-debug-apk` and `index-debug-aab`).
+4. Optional secret `VITE_GEMINI_API_KEY` enables built-in Gemini card scanning.

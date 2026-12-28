@@ -12,10 +12,16 @@ const PRIORITIES = ['High', 'Medium', 'Low'] as const;
 
 const field = 'h-14 w-full rounded-2xl border border-input bg-background px-4 text-base outline-none transition-colors placeholder:text-muted-foreground focus:border-foreground';
 
-export function LeadForm({ event, onEventChange, onSaved }: {
+export function LeadForm({
+  event,
+  onEventChange,
+  onSaved,
+  hasGeminiKey,
+}: {
   event: string;
   onEventChange: (v: string) => void;
   onSaved: (value: number, priority: Priority, type: LeadType, lead: SavedLead) => void;
+  hasGeminiKey: boolean;
 }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -49,7 +55,7 @@ export function LeadForm({ event, onEventChange, onSaved }: {
     const dealValue = value ? Number(value.replace(/,/g, '')) : null;
     setSaving(true);
     try {
-      addLead({
+      const created = addLead({
         name: name.trim(),
         email: email.trim().toLowerCase(),
         phone,
@@ -60,8 +66,13 @@ export function LeadForm({ event, onEventChange, onSaved }: {
         event,
         notes: notes.trim(),
       });
-      onSaved(dealValue ?? 0, priority, type, { name: name.trim(), email: email.trim().toLowerCase(), value: dealValue ?? 0 });
-      toast.success(`${name.trim()} saved`);
+      onSaved(dealValue ?? 0, priority, type, {
+        id: created.id,
+        name: created.name,
+        email: created.email,
+        value: dealValue ?? 0,
+      });
+      toast.success(`${created.name} saved`);
       setName(''); setEmail(''); setPhone(''); setCompany(''); setNotes(''); setValue(''); setType('Lead'); setPriority('Medium'); setTouched(false);
     } catch (err) {
       console.error(err);
@@ -80,7 +91,7 @@ export function LeadForm({ event, onEventChange, onSaved }: {
         <input className={field} placeholder="e.g. SaaS Connect 2026" value={event} onChange={(e) => onEventChange(e.target.value)} />
         <span className="mt-1.5 block text-xs text-muted-foreground">Stays filled in for every lead you add here.</span>
       </label>
-      <CardScanner onScanned={onScanned} />
+      <CardScanner onScanned={onScanned} hasGeminiKey={hasGeminiKey} />
       <label className="block">
         <span className="mb-2 block text-sm font-medium">Full name</span>
         <input className={field} placeholder="e.g. Jordan Lee" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
