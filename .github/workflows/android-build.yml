@@ -3,6 +3,8 @@ name: Android Build (APK & AAB)
 on:
   push:
     branches: ["main"]
+  pull_request:
+    branches: ["main"]
   workflow_dispatch:
     inputs:
       build_target:
@@ -39,7 +41,10 @@ jobs:
           distribution: 'zulu'
 
       - name: Install NPM Dependencies
-        run: npm install
+        run: npm install --no-audit --no-fund
+
+      - name: Type-check & Lint
+        run: npm run lint
 
       - name: Compile Web Application
         run: npm run build
@@ -47,35 +52,94 @@ jobs:
       - name: Sync Capacitor Android Project
         run: npx cap sync android
 
+      - name: Configure Release Signing
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            KEYSTORE_FILE="${RUNNER_TEMP}/index-release.keystore"
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+            echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "### Android Release Build" >> "$GITHUB_STEP_SUMMARY"
+            echo "Release signing secrets detected. Building signed **release** APK and AAB artifacts." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "### Android Debug Fallback Build" >> "$GITHUB_STEP_SUMMARY"
+            echo "Release signing secrets (\`ANDROID_KEYSTORE_BASE64\`, \`ANDROID_KEYSTORE_PASSWORD\`, \`ANDROID_KEY_ALIAS\`, \`ANDROID_KEY_PASSWORD\`) are not all configured. Built **debug** APK and AAB artifacts instead. Add those repository secrets to produce store-ready signed release binaries." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Grant Execute Permission to Gradle Wrapper
+        run: chmod +x android/gradlew
+
+      - name: Build Signed Release APK
+        if: ${{ steps.signing.outputs.signed == 'true' && (github.event_name != 'workflow_dispatch' || github.event.inputs.build_target == 'both' || github.event.inputs.build_target == 'apk-only') }}
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           cd android
-          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
 
-      - name: Build Android APK
-        if: ${{ github.event_name == 'push' || github.event.inputs.build_target == 'both' || github.event.inputs.build_target == 'apk-only' }}
+      - name: Build Signed Release AAB
+        if: ${{ steps.signing.outputs.signed == 'true' && (github.event_name != 'workflow_dispatch' || github.event.inputs.build_target == 'both' || github.event.inputs.build_target == 'aab-only') }}
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          cd android
+          ./gradlew bundleRelease --no-daemon
+
+      - name: Build Debug APK (Fallback)
+        if: ${{ steps.signing.outputs.signed != 'true' && (github.event_name != 'workflow_dispatch' || github.event.inputs.build_target == 'both' || github.event.inputs.build_target == 'apk-only') }}
         run: |
           cd android
           ./gradlew assembleDebug --no-daemon
 
-      - name: Build Android App Bundle AAB
-        if: ${{ github.event_name == 'push' || github.event.inputs.build_target == 'both' || github.event.inputs.build_target == 'aab-only' }}
+      - name: Build Debug AAB (Fallback)
+        if: ${{ steps.signing.outputs.signed != 'true' && (github.event_name != 'workflow_dispatch' || github.event.inputs.build_target == 'both' || github.event.inputs.build_target == 'aab-only') }}
         run: |
           cd android
           ./gradlew bundleDebug --no-daemon
 
-      - name: Upload Debug APK Artifact
-        if: ${{ github.event_name == 'push' || github.event.inputs.build_target == 'both' || github.event.inputs.build_target == 'apk-only' }}
+      - name: Clean Up Temporary Keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/index-release.keystore"
+
+      - name: Upload Release APK Artifact
+        if: ${{ steps.signing.outputs.signed == 'true' && (github.event_name != 'workflow_dispatch' || github.event.inputs.build_target == 'both' || github.event.inputs.build_target == 'apk-only') }}
         uses: actions/upload-artifact@v4
         with:
-          name: who-what-where-when-apk
+          name: index-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 30
+
+      - name: Upload Release AAB Artifact
+        if: ${{ steps.signing.outputs.signed == 'true' && (github.event_name != 'workflow_dispatch' || github.event.inputs.build_target == 'both' || github.event.inputs.build_target == 'aab-only') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: index-release-aab
+          path: android/app/build/outputs/bundle/release/app-release.aab
+          retention-days: 30
+
+      - name: Upload Debug APK Artifact
+        if: ${{ steps.signing.outputs.signed != 'true' && (github.event_name != 'workflow_dispatch' || github.event.inputs.build_target == 'both' || github.event.inputs.build_target == 'apk-only') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: index-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
 
-      - name: Upload App Bundle AAB Artifact
-        if: ${{ github.event_name == 'push' || github.event.inputs.build_target == 'both' || github.event.inputs.build_target == 'aab-only' }}
+      - name: Upload Debug AAB Artifact
+        if: ${{ steps.signing.outputs.signed != 'true' && (github.event_name != 'workflow_dispatch' || github.event.inputs.build_target == 'both' || github.event.inputs.build_target == 'aab-only') }}
         uses: actions/upload-artifact@v4
         with:
-          name: who-what-where-when-aab
+          name: index-debug-aab
           path: android/app/build/outputs/bundle/debug/app-debug.aab
           retention-days: 30

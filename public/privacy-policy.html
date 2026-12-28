@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Privacy Policy — Index</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #ffffff;
+        --fg: #0f172a;
+        --muted: #475569;
+        --border: #e2e8f0;
+        --accent: #f59e0b;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0f172a;
+          --fg: #f8fafc;
+          --muted: #94a3b8;
+          --border: #1e293b;
+        }
+      }
+      body {
+        margin: 0;
+        padding: calc(24px + env(safe-area-inset-top)) 20px calc(40px + env(safe-area-inset-bottom));
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--fg);
+        line-height: 1.6;
+      }
+      main {
+        max-width: 680px;
+        margin: 0 auto;
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: 1.75rem;
+        letter-spacing: -0.02em;
+      }
+      h2 {
+        margin: 28px 0 8px;
+        font-size: 1.125rem;
+      }
+      p, li {
+        color: var(--muted);
+      }
+      a {
+        color: inherit;
+        text-decoration-color: var(--accent);
+        text-underline-offset: 3px;
+      }
+      .meta {
+        font-size: 0.875rem;
+        color: var(--muted);
+        padding-bottom: 16px;
+        border-bottom: 1px solid var(--border);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Privacy Policy for Index</h1>
+      <p class="meta">Package: <code>com.donsempire.whowhatwherewhen</code> &middot; Effective Date: December 2026</p>
+
+      <h2>1. Overview</h2>
+      <p>
+        Index is a standalone mobile lead-capture and business-card scanning app. Your privacy is straightforward:
+        we do not operate backend servers that collect your leads, we do not require an account, and we do not
+        include advertising SDKs or third-party analytics trackers.
+      </p>
+
+      <h2>2. On-Device Data Storage</h2>
+      <p>
+        All leads you capture (name, email, phone number, company, deal value, event name, notes), your optional
+        business payment link, and your optional Gemini API key are stored locally on your device in browser/app
+        storage (<code>localStorage</code>). We cannot access, read, or recover this data. Deleting a lead or
+        uninstalling the app removes the stored data from your device.
+      </p>
+
+      <h2>3. Camera &amp; Photo Access</h2>
+      <p>
+        Index requests access to your camera or photo library only when you choose to take or select a photo of
+        a business card. Photos are processed immediately to extract contact fields and are not uploaded to any
+        developer server.
+      </p>
+
+      <h2>4. Business Card Scanning (On-Device OCR &amp; Optional Gemini API)</h2>
+      <ul>
+        <li>
+          <strong>On-device OCR (default):</strong> When no Gemini API key is configured, business card text
+          recognition runs locally on your device using Tesseract.js. On the first scan, the app downloads the
+          open-source English OCR language file (~3 MB) from the jsDelivr CDN; your card image stays on your device.
+        </li>
+        <li>
+          <strong>Optional Gemini API:</strong> If you choose to enter your own Google Gemini API key in Settings
+          (or use a build configured with one), a downscaled JPEG copy of the scanned card image is sent directly
+          from your device to Google's Gemini API (<code>generativelanguage.googleapis.com</code>) solely to extract
+          contact details. Google's handling of API requests is governed by the
+          <a href="https://ai.google.dev/gemini-api/terms" rel="noopener noreferrer">Google Gemini API Terms of Service</a>
+          and <a href="https://policies.google.com/privacy" rel="noopener noreferrer">Google Privacy Policy</a>.
+        </li>
+      </ul>
+
+      <h2>5. Payment Links &amp; Sharing</h2>
+      <p>
+        Index lets you save your own business payment or invoice URL (such as Stripe, Square, or PayPal) locally
+        so you can compose an email or copy the link for a contact. Index does not process payments itself and
+        never collects financial or card information.
+      </p>
+
+      <h2>6. No Ads or Tracking</h2>
+      <p>
+        Index does not display third-party ads, does not sell or rent personal information, and does not track
+        you across apps or websites.
+      </p>
+
+      <h2>7. Children's Privacy</h2>
+      <p>
+        Index is a business productivity tool and is not directed to children under 13. We do not knowingly
+        collect personal information from children.
+      </p>
+
+      <h2>8. Contact</h2>
+      <p>
+        If you have questions about this Privacy Policy or Index, please contact
+        <a href="mailto:dondonaldson800@gmail.com">dondonaldson800@gmail.com</a>.
+      </p>
+    </main>
+  </body>
+</html>
